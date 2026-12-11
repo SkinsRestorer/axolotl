@@ -7,8 +7,13 @@ use reqwest::{Client, ClientBuilder};
 /// reqwest is built without a provider, so a client cannot be built before
 /// this runs. Calling it more than once is harmless.
 fn install_crypto_provider() {
+    #[expect(
+        deprecated,
+        reason = "ring lacks post-quantum key exchange, but aws-lc-rs has a slow C build"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
     // An error only means that a provider is already installed.
-    let _already_installed = rustls::crypto::ring::default_provider().install_default();
+    let _already_installed = provider.install_default();
 }
 
 pub(crate) fn builder(request_timeout: Duration) -> ClientBuilder {
