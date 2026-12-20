@@ -8,6 +8,10 @@ pre-commit:
       glob: "*.rs"
       run: cargo fmt --all -- --check
       files: git diff --cached --name-only --diff-filter=ACMR
+    secrets:
+      run: |
+        command -v gitleaks >/dev/null 2>&1 || { echo 'Install Gitleaks 8.19 or later to scan staged changes.' >&2; exit 1; }
+        gitleaks git --staged --redact --no-banner
 
 commit-msg:
   commands:
@@ -24,15 +28,20 @@ commit-msg:
 
 pre-push:
   commands:
+    verify-push:
+      use_stdin: true
+      run: sh .lefthook/push.sh
+
+push-checks:
+  # The pre-push wrapper overrides this default with the actual updated paths.
+  files: git ls-files
+  commands:
     clippy:
       run: cargo clippy --all-targets --all-features --locked -- -D warnings
-      # Without an upstream, such as on the first push of a branch, compare with
-      # origin/main. Without origin/main, check every tracked file.
-      files: &pushed_files |
-        base=$(git rev-parse --verify --quiet '@{upstream}' || git merge-base HEAD origin/main 2>/dev/null) || base=
-        if [ -n "$base" ]; then git diff --name-only "$base" HEAD; else git ls-files; fi
       glob: "{*.rs,Cargo.toml,Cargo.lock,rust-toolchain.toml,clippy.toml}"
     cargo-deny:
       run: cargo deny --locked check
-      files: *pushed_files
       glob: "{Cargo.toml,Cargo.lock,deny.toml}"
+    rust-tests:
+      glob: ["*.rs", "Cargo.lock", "Cargo.toml", "rust-toolchain*", ".cargo/**", "**/Cargo.lock", "**/Cargo.toml"]
+      run: cargo test --locked --workspace
