@@ -1,5 +1,5 @@
 # Keep the Rust version equal to rust-toolchain.toml, or rustup downloads it during the build.
-FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
+FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS build
 WORKDIR /app
 COPY . .
 # The startup log shows this commit. A build without it logs `unknown`.
