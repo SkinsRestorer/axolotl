@@ -521,7 +521,8 @@ fn map_upload_error(error: MineSkinClientError) -> ApiError {
             MineSkinClientError::Request(_)
             | MineSkinClientError::UnexpectedResponse { .. }
             | MineSkinClientError::Crypto(_)
-            | MineSkinClientError::InvalidUpload(_) => StatusCode::BAD_GATEWAY,
+            | MineSkinClientError::InvalidUpload(_)
+            | MineSkinClientError::JobFailed(_) => StatusCode::BAD_GATEWAY,
         }
     };
 
@@ -588,10 +589,14 @@ fn mineskin_error(error: MineSkinClientError, status: StatusCode) -> ApiError {
         | MineSkinClientError::UnexpectedResponse { .. }
         | MineSkinClientError::Upstream { .. }
         | MineSkinClientError::Crypto(_)
-        | MineSkinClientError::InvalidUpload(_) => error.to_string(),
+        | MineSkinClientError::InvalidUpload(_)
+        | MineSkinClientError::JobFailed(_) => error.to_string(),
     };
 
-    let api_error = ApiError::new(status, message).with_code(code);
+    let mut api_error = ApiError::new(status, message).with_code(code);
+    if matches!(error, MineSkinClientError::JobFailed(_)) {
+        api_error = api_error.with_failed_job();
+    }
     let api_error = match retry_after {
         Some(delay) => api_error.with_retry_after(delay),
         None => api_error,

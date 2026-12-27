@@ -648,7 +648,8 @@ impl CachedFailure {
             | MineSkinClientError::UnexpectedResponse { .. }
             | MineSkinClientError::Upstream { .. }
             | MineSkinClientError::Crypto(_)
-            | MineSkinClientError::InvalidUpload(_) => error.to_string(),
+            | MineSkinClientError::InvalidUpload(_)
+            | MineSkinClientError::JobFailed(_) => error.to_string(),
         };
         Self {
             failed_at: Instant::now(),
@@ -807,7 +808,7 @@ fn failed_job_error(errors: Option<Vec<MineSkinErrorItem>>) -> MineSkinClientErr
         .flatten()
         .find_map(|item| item.message)
         .unwrap_or_else(|| "MineSkin job failed to complete".to_owned());
-    MineSkinClientError::upstream(StatusCode::BAD_GATEWAY, message)
+    MineSkinClientError::JobFailed(message)
 }
 
 fn normalize_texture_url(value: &str) -> Result<String, MineSkinClientError> {
@@ -869,6 +870,9 @@ pub enum MineSkinClientError {
     Crypto(#[source] crate::crypto::CryptoError),
     #[error("{0}")]
     InvalidUpload(String),
+    /// An explicit failed job cannot become successful on a later read.
+    #[error("{0}")]
+    JobFailed(String),
 }
 
 impl MineSkinClientError {
@@ -891,7 +895,8 @@ impl MineSkinClientError {
             | Self::Request(_)
             | Self::UnexpectedResponse { .. }
             | Self::Crypto(_)
-            | Self::InvalidUpload(_) => None,
+            | Self::InvalidUpload(_)
+            | Self::JobFailed(_) => None,
         }
     }
 
@@ -917,7 +922,8 @@ impl MineSkinClientError {
             | Self::Request(_)
             | Self::UnexpectedResponse { .. }
             | Self::Crypto(_)
-            | Self::InvalidUpload(_) => None,
+            | Self::InvalidUpload(_)
+            | Self::JobFailed(_) => None,
         }
     }
 
@@ -931,7 +937,10 @@ impl MineSkinClientError {
             Self::Upstream { status, .. } => {
                 *status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
             }
-            Self::Configuration(_) | Self::Crypto(_) | Self::InvalidUpload(_) => false,
+            Self::Configuration(_)
+            | Self::Crypto(_)
+            | Self::InvalidUpload(_)
+            | Self::JobFailed(_) => false,
         }
     }
 
@@ -1257,7 +1266,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(MineSkinClientError::Upstream { status: StatusCode::BAD_GATEWAY, ref message, .. })
+            Err(MineSkinClientError::JobFailed(ref message))
                 if message == "Invalid skin image"
         ));
         server.verify().await;
@@ -1282,7 +1291,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(MineSkinClientError::Upstream { status: StatusCode::BAD_GATEWAY, ref message, .. })
+            Err(MineSkinClientError::JobFailed(ref message))
                 if message == "MineSkin job failed to complete"
         ));
         server.verify().await;

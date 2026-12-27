@@ -957,7 +957,7 @@ async fn backs_off_while_job_status_polls_keep_failing() -> TestResult {
 }
 
 #[tokio::test]
-async fn returns_504_when_an_uploaded_job_never_finishes() -> TestResult {
+async fn recovers_an_accepted_job_after_a_timeout_without_another_upload() -> TestResult {
     let server = MockServer::start().await;
     mount_supported_capes(&server, 1).await;
     mount_enqueued_job(&server).await;
@@ -980,16 +980,27 @@ async fn returns_504_when_an_uploaded_job_never_finishes() -> TestResult {
     .await??;
 
     assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
-    assert_eq!(
-        json_body(response).await?,
-        json!({
-            "error": "Timed out waiting for MineSkin job to finish",
-            "code": "job_timeout",
-            "jobId": "job-1"
-        })
-    );
+    let error = json_body(response).await?;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/job-timeout.json"))?;
+    assert_eq!(error, fixture);
     let polls = upstream_requests(&server, Some("/v2/queue/job-1")).await;
     assert!(polls >= 2, "the job was polled only {polls} times");
+
+    // The client has only the ID from the failed response. The original
+    // queue mock must still see exactly one POST.
+    job_status_mock(200, completed_job_response())
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    let id = error["jobId"]
+        .as_str()
+        .ok_or_else(|| io::Error::other("missing jobId"))?;
+    let response = get(&app, &format!("/mineskin/jobs/{id}")).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await?;
+    assert_eq!(body["job"], json!({ "id": id, "status": "completed" }));
+    encrypted_skin_url(&body)?;
     server.verify().await;
     Ok(())
 }
@@ -1049,11 +1060,12 @@ async fn fails_an_upload_without_retrying_when_mineskin_rejects_the_job() -> Tes
         let response = post_upload(&app, "/mineskin/skins").await?;
 
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{case}");
-        assert_eq!(
-            json_body(response).await?,
-            json!({ "error": expected_error, "code": "mineskin_error", "jobId": "job-1" }),
-            "{case}"
-        );
+        let mut expected =
+            json!({ "error": expected_error, "code": "mineskin_error", "jobId": "job-1" });
+        if case == "failed job" {
+            expected["jobFailed"] = json!(true);
+        }
+        assert_eq!(json_body(response).await?, expected, "{case}");
         server.verify().await;
     }
     Ok(())
@@ -1677,7 +1689,7 @@ async fn reports_a_failed_job_on_the_job_status_route() -> TestResult {
     assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     assert_eq!(
         json_body(response).await?,
-        json!({ "error": "Invalid skin image", "code": "mineskin_error" })
+        json!({ "error": "Invalid skin image", "code": "mineskin_error", "jobFailed": true })
     );
     Ok(())
 }

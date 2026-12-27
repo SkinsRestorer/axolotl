@@ -144,6 +144,10 @@ The upload deadline is the polling time plus three 8-second steps: the body, the
 
 A `504` with `job_timeout` does not cancel the MineSkin job. The error body contains its `jobId`, so the client can check the job later with `GET /mineskin/jobs/{jobId}`.
 
+If a response contains `"jobFailed": true`, MineSkin has confirmed that the job failed. Stop checking that job. Keep the selected skin and cape so the user can correct the input before submitting again. The HTTP status and `mineskin_error` code stay the same for older clients.
+
+If a status check fails without that flag, keep the job ID unless the service reports an invalid or missing job. Wait for `Retry-After` when present. A failed status request alone does not mean the upload failed.
+
 ### Get a job
 
 `GET /mineskin/jobs/{jobId}` asks MineSkin for the job once and does not wait. It returns the same body as an upload, with the `job` object. While the job is still waiting or running, `skin` is `null`. A job ID must have 1 to 64 letters, digits, hyphens, or underscores.

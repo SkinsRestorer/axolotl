@@ -91,6 +91,7 @@ pub struct ApiError {
     message: String,
     retry_after: Option<Duration>,
     job_id: Option<String>,
+    job_failed: bool,
     source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
@@ -105,6 +106,7 @@ impl ApiError {
             message: message.into(),
             retry_after: None,
             job_id: None,
+            job_failed: false,
             source: None,
         }
     }
@@ -127,6 +129,12 @@ impl ApiError {
     #[must_use]
     pub fn with_job_id(mut self, job_id: impl Into<String>) -> Self {
         self.job_id = Some(job_id.into());
+        self
+    }
+
+    #[must_use]
+    pub const fn with_failed_job(mut self) -> Self {
+        self.job_failed = true;
         self
     }
 
@@ -172,6 +180,7 @@ impl IntoResponse for ApiError {
                 error: self.message,
                 code: self.code,
                 job_id: self.job_id,
+                job_failed: self.job_failed,
             }),
         )
             .into_response();
@@ -206,6 +215,11 @@ pub struct ErrorResponse {
     #[serde(rename = "jobId", skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub job_id: Option<String>,
+    /// Present and true only when `MineSkin` explicitly reported a failed job.
+    /// A temporary error reading a job does not set this flag.
+    #[serde(rename = "jobFailed", skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub job_failed: bool,
 }
 
 #[cfg(test)]
